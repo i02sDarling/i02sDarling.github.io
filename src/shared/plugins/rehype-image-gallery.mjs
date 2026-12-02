@@ -41,7 +41,8 @@ function text(value) {
   return { type: 'text', value }
 }
 
-export default function rehypeImageGallery() {
+export default function rehypeImageGallery(options = {}) {
+  const idPrefix = options.idPrefix ?? 'gallery-'
   let counter = 0
 
   return (tree) => {
@@ -84,7 +85,7 @@ export default function rehypeImageGallery() {
       }
 
       counter += 1
-      const id = `gallery-${counter}`
+      const id = `${idPrefix}${counter}`
 
       out.push({
         type: 'element',

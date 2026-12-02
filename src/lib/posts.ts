@@ -5,7 +5,40 @@
  * 代码块不计入（它们本来就不是逐字读的）。
  */
 
+import { getCollection, type CollectionEntry } from 'astro:content'
+import { resolvePostData, type PostDataView } from './metadata.ts'
+
 const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
+
+export interface ResolvedPost {
+  post: CollectionEntry<'posts'>
+  meta: PostDataView
+  slug: string
+}
+
+/**
+ * 加载并按日期倒序排列可见文章（每篇只解析一次 metadata 块）。
+ * `includeDrafts = true` 时在本地 dev 连草稿一起返回；标了软删除的一律过滤。
+ */
+export async function getPublishedPosts(includeDrafts = false): Promise<ResolvedPost[]> {
+  const all = await getCollection('posts')
+  return all
+    .map((post) => {
+      const meta = resolvePostData(post)
+      return { post, meta, slug: meta.slug }
+    })
+    .filter((entry) => !entry.meta.deleted && (entry.meta.public || includeDrafts))
+    .sort((a, b) => String(b.meta.date).localeCompare(String(a.meta.date)))
+}
+
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
 
 /** 发布日期 → "Nov 8"（需要年份时传 withYear） */
 export function formatPostDate(date: string, withYear = false): string {

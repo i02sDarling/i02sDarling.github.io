@@ -1,0 +1,191 @@
+/* ─────────────────────────────────────────────────────────────
+   妲零 · 跨仓共享正文增强样式（行内强调 + 连续图片画廊）
+   同时作用于博客 `.article` 与 ip-studio `.md-view` / `.preview`。
+   ───────────────────────────────────────────────────────────── */
+
+/* `==重点==` 与语义高亮 */
+:is(.article, .md-view, .preview) mark.hl {
+  padding: 0.08em 0.24em;
+  border-radius: 3px;
+  background: rgb(109 40 217 / 0.12);
+  color: var(--fg-deeper);
+}
+
+:is(.article, .md-view, .preview) :is(.hl-blue, .hl-red, .hl-green, .hl-amber) {
+  padding: 0 0.08em;
+  border-bottom: 1px solid currentColor;
+}
+
+:is(.article, .md-view, .preview) .hl-blue {
+  color: #2563eb;
+  border-bottom-color: rgb(37 99 235 / 0.3);
+}
+
+:is(.article, .md-view, .preview) .hl-red {
+  color: #dc2626;
+  border-bottom-color: rgb(220 38 38 / 0.3);
+}
+
+:is(.article, .md-view, .preview) .hl-green {
+  color: #059669;
+  border-bottom-color: rgb(5 150 105 / 0.3);
+}
+
+:is(.article, .md-view, .preview) .hl-amber {
+  color: #b45309;
+  border-bottom-color: rgb(180 83 9 / 0.3);
+}
+
+/* 红字 + 黄底：只给「跳读也必须撞上」的那一句 */
+:is(.article, .md-view, .preview) .hl-red-bg {
+  padding: 0.08em 0.24em;
+  border-radius: 3px;
+  color: #dc2626;
+  background: rgb(250 204 21 / 0.3);
+  border-bottom: none;
+}
+
+html.dark :is(.article, .md-view, .preview) mark.hl {
+  background: rgb(167 139 250 / 0.18);
+}
+
+html.dark :is(.article, .md-view, .preview) .hl-blue {
+  color: #7aa2ff;
+  border-bottom-color: rgb(122 162 255 / 0.35);
+}
+
+html.dark :is(.article, .md-view, .preview) .hl-red {
+  color: #ff7b72;
+  border-bottom-color: rgb(255 123 114 / 0.35);
+}
+
+html.dark :is(.article, .md-view, .preview) .hl-green {
+  color: #4ade80;
+  border-bottom-color: rgb(74 222 128 / 0.35);
+}
+
+html.dark :is(.article, .md-view, .preview) .hl-amber {
+  color: #fbbf24;
+  border-bottom-color: rgb(251 191 36 / 0.35);
+}
+
+html.dark :is(.article, .md-view, .preview) .hl-red-bg {
+  color: #ff7b72;
+  background: rgb(250 204 21 / 0.16);
+}
+
+/* 连续图片画廊：横滑 / 宫格切换（纯 CSS checkbox + label） */
+:is(.article, .md-view) .gallery {
+  position: relative;
+  margin: 1.6em 0;
+}
+
+:is(.article, .md-view) .gallery-toggle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+:is(.article, .md-view) .gallery-switch {
+  display: block;
+  width: max-content;
+  margin: 0 0 0.55em auto;
+  padding: 0.08em 0.55em;
+  font-size: 0.75rem;
+  line-height: 1.7;
+  color: var(--fg-light);
+  border: 1px solid var(--border-4);
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.2s ease-out, border-color 0.2s ease-out;
+}
+
+:is(.article, .md-view) .gallery-switch:hover {
+  opacity: 1;
+  border-color: var(--fg-light);
+}
+
+:is(.article, .md-view) .gallery-toggle:focus-visible ~ .gallery-switch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:is(.article, .md-view) .gallery-switch-to-strip {
+  display: none;
+}
+
+:is(.article, .md-view) .gallery-toggle:checked ~ .gallery-switch .gallery-switch-to-grid {
+  display: none;
+}
+
+:is(.article, .md-view) .gallery-toggle:checked ~ .gallery-switch .gallery-switch-to-strip {
+  display: inline;
+}
+
+:is(.article, .md-view) .gallery-track {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: none;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  padding-bottom: 6px;
+  cursor: grab;
+}
+
+:is(.article, .md-view) .gallery-track.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+:is(.article, .md-view) .gallery-track img,
+.preview .md-view .gallery-track img {
+  flex: 0 0 auto;
+  width: auto;
+  height: clamp(220px, 42vh, 380px);
+  aspect-ratio: auto;
+  max-width: 100%;
+  max-height: none;
+  margin: 0;
+  object-fit: contain;
+  scroll-snap-align: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+:is(.article, .md-view) .gallery-toggle:checked ~ .gallery-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+  overflow: visible;
+  padding-bottom: 0;
+  align-items: start;
+}
+
+.md-view .gallery-toggle:checked ~ .gallery-track {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+:is(.article, .md-view) .gallery-toggle:checked ~ .gallery-track img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  object-position: top center;
+  scroll-snap-align: none;
+  cursor: zoom-in;
+}
+
+@media (max-width: 640px) {
+  :is(.article, .md-view) .gallery-track img {
+    height: clamp(180px, 34vh, 300px);
+  }
+
+  :is(.article, .md-view) .gallery-toggle:checked ~ .gallery-track {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+}

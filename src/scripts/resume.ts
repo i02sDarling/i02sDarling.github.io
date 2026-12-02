@@ -9,57 +9,20 @@
  * 样式类名（.resume-sheet / .rs-*）与 ip-studio 保持一致，方便两边对照。
  */
 
+import {
+  parseBullets,
+  safeFileName,
+  type ResumeBasics as Basics,
+  type ResumeData,
+  type ResumeEntry as Entry,
+  type ResumeSection as Section,
+  type ResumeSectionKind as SectionKind,
+} from '../shared/resume/model.ts'
+import { markdownToResume as fromMarkdown, resumeToMarkdown as toMarkdown } from '../shared/resume/markdown.ts'
+import { downloadText, exportResumePdf, shrinkPhoto } from '../shared/resume/browser.ts'
+
 const STORE_KEY = 'resume-draft-v2'
 const SAVE_MS = 400
-
-const PAGE_W_MM = 210
-const PAGE_H_MM = 297
-const PAGE_MARGIN_MM = 12
-const CONTENT_W_MM = PAGE_W_MM - PAGE_MARGIN_MM * 2
-const CONTENT_H_MM = PAGE_H_MM - PAGE_MARGIN_MM * 2
-
-interface Basics {
-  name: string
-  gender: string
-  age: string
-  phone: string
-  email: string
-  education: string
-  experience: string
-  targetCity: string
-  targetRole: string
-  homepage: string
-  github: string
-  photo: string
-  summary: string
-}
-
-interface Entry {
-  id: string
-  title: string
-  subtitle: string
-  start: string
-  end: string
-  meta: string
-  tags: string
-  bullets: string[]
-}
-
-type SectionKind = 'education' | 'work' | 'project' | 'skills' | 'custom'
-
-interface Section {
-  id: string
-  kind: SectionKind
-  title: string
-  entries: Entry[]
-  lines: string[]
-}
-
-interface ResumeData {
-  version: 1
-  basics: Basics
-  sections: Section[]
-}
 
 const SECTION_KINDS: { value: SectionKind; label: string }[] = [
   { value: 'education', label: '教育经历' },
@@ -101,10 +64,6 @@ function uid(): string {
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
-}
-
-function safeFileName(text: string): string {
-  return text.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim()
 }
 
 /** 「项目背景：」这类短标签自动加粗，正文保持常规字重；也支持 `**加粗**`。 */
@@ -154,56 +113,6 @@ function sectionIcon(kind: SectionKind, title: string): string {
   if (kind !== 'custom') return kind
   if (/证书|荣誉|奖项/.test(title)) return 'medal'
   return 'user'
-}
-
-/* ── bullets 解析（与 ip-studio 一致） ─────────────────────── */
-
-type BulletBlock =
-  | { type: 'heading'; text: string }
-  | { type: 'text'; text: string }
-  | { type: 'ol'; items: { text: string; subs: string[] }[] }
-  | { type: 'ul'; items: string[] }
-
-const BULLET_MARK = /^(##\s|\d+[.、)]\s|[-]\s)/
-
-function parseBullets(lines: string[]): BulletBlock[] | null {
-  const trimmed = lines.map((line) => line.trim()).filter(Boolean)
-  if (!trimmed.some((line) => BULLET_MARK.test(line))) return null
-
-  const blocks: BulletBlock[] = []
-  let current: BulletBlock | null = null
-
-  for (const line of trimmed) {
-    if (line.startsWith('## ')) {
-      current = { type: 'heading', text: line.slice(3).trim() }
-      blocks.push(current)
-      continue
-    }
-    const ordered = /^\d+[.、)]\s+(.*)$/.exec(line)
-    if (ordered) {
-      const item = { text: ordered[1], subs: [] as string[] }
-      if (current?.type === 'ol') current.items.push(item)
-      else {
-        current = { type: 'ol', items: [item] }
-        blocks.push(current)
-      }
-      continue
-    }
-    const sub = /^[-·•]\s+(.*)$/.exec(line)
-    if (sub) {
-      if (current?.type === 'ol' && current.items.length) current.items[current.items.length - 1].subs.push(sub[1])
-      else if (current?.type === 'ul') current.items.push(sub[1])
-      else {
-        current = { type: 'ul', items: [sub[1]] }
-        blocks.push(current)
-      }
-      continue
-    }
-    current = { type: 'text', text: line }
-    blocks.push(current)
-  }
-
-  return blocks
 }
 
 function bulletsHtml(lines: string[]): string {
@@ -477,264 +386,6 @@ function setByPath(target: unknown, path: string, value: string): void {
   node[last] = Array.isArray(node[last]) ? value.split('\n') : value
 }
 
-async function shrinkPhoto(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file)
-  const max = 260
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
-  const width = Math.max(1, Math.round(bitmap.width * scale))
-  const height = Math.max(1, Math.round(bitmap.height * scale))
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return ''
-  ctx.drawImage(bitmap, 0, 0, width, height)
-  bitmap.close?.()
-  return canvas.toDataURL('image/jpeg', 0.86)
-}
-
-/* ── Markdown 导入 / 导出（与 ip-studio 同一套格式，两边能互相导） ── */
-
-/** frontmatter 的键，与 basics 字段同名。 */
-const META_KEYS: (keyof Basics)[] = [
-  'name',
-  'gender',
-  'age',
-  'phone',
-  'email',
-  'education',
-  'experience',
-  'targetRole',
-  'targetCity',
-  'homepage',
-  'github',
-  'summary',
-]
-
-/** 没写标题的条目，导出时占个位；导入时还原成空标题。 */
-const UNTITLED = '（未命名）'
-
-function metaScalar(text: string): string {
-  if (!text) return "''"
-  const safe = /^[A-Za-z0-9\u4e00-\u9fa5][^"'#\n\r\t]*$/.test(text) && !/:\s/.test(text) && !/:\s*$/.test(text)
-  return safe ? text : JSON.stringify(text)
-}
-
-function parseScalar(raw: string): string {
-  const value = raw.trim()
-  if (!value) return ''
-  if (value.startsWith('"') && value.endsWith('"') && value.length > 1) {
-    try {
-      return String(JSON.parse(value))
-    } catch {
-      return value.slice(1, -1)
-    }
-  }
-  if (value.startsWith("'") && value.endsWith("'") && value.length > 1) return value.slice(1, -1)
-  return value
-}
-
-/** 标题 → 模块类型：先认标准名，再按关键词猜，猜不到算自定义。 */
-function kindFromTitle(title: string): SectionKind {
-  for (const kind of SECTION_KINDS) {
-    if (title === kind.label) return kind.value
-  }
-  if (/教育|学历|学校/.test(title)) return 'education'
-  if (/工作|实习|经历/.test(title)) return 'work'
-  if (/项目/.test(title)) return 'project'
-  if (/技能|能力|擅长/.test(title)) return 'skills'
-  return 'custom'
-}
-
-function listLine(line: string): string {
-  return /^([-*+]|\d+[.、)])\s/.test(line) ? line : `- ${line}`
-}
-
-/** 简历 → Markdown（头像不写进 md：base64 会变成一屏乱码）。 */
-function toMarkdown(data: ResumeData): string {
-  const out: string[] = ['---']
-  for (const key of META_KEYS) {
-    const value = (data.basics[key] ?? '').trim()
-    if (value) out.push(`${key}: ${metaScalar(value)}`)
-  }
-  out.push('---', '')
-
-  const title = [data.basics.name.trim(), data.basics.targetRole.trim()].filter(Boolean).join(' · ')
-  out.push(`# ${title || '未命名简历'}`)
-  const summary = data.basics.summary.trim()
-  if (summary) out.push('', `> ${summary}`)
-
-  for (const section of data.sections) {
-    const lines = section.lines.map((line) => line.trim()).filter(Boolean)
-    const entries = section.entries.filter(
-      (entry) => entry.title.trim() || entry.subtitle.trim() || entry.bullets.some((line) => line.trim()),
-    )
-    if (!lines.length && !entries.length) continue
-
-    const heading = section.title.trim() || SECTION_KINDS.find((item) => item.value === section.kind)?.label || ''
-    out.push('', `## ${heading}`)
-    // 标题认不出类型时补一行注释，导回来才不会丢 kind
-    if (kindFromTitle(heading) !== section.kind) out.push('', `<!-- kind: ${section.kind} -->`)
-
-    if (lines.length) {
-      out.push('')
-      for (const line of lines) out.push(listLine(line))
-    }
-
-    for (const entry of entries) {
-      out.push('', `### ${entry.title.trim() || UNTITLED}`)
-      const fields: string[] = []
-      if (entry.subtitle.trim()) fields.push(`- 副标题：${entry.subtitle.trim()}`)
-      const start = entry.start.trim()
-      const end = entry.end.trim()
-      if (start || end) fields.push(`- 时间：${start}${start && end ? ' - ' : ''}${end}`)
-      if (entry.meta.trim()) fields.push(`- 备注：${entry.meta.trim()}`)
-      if (entry.tags.trim()) fields.push(`- 标签：${entry.tags.trim()}`)
-      if (fields.length) out.push('', ...fields)
-
-      const bullets = entry.bullets.map((line) => line.trim()).filter(Boolean)
-      if (bullets.length) {
-        out.push('')
-        for (const bullet of bullets) out.push(/^##\s/.test(bullet) ? `#### ${bullet.slice(2).trim()}` : bullet)
-      }
-    }
-  }
-
-  return `${out.join('\n').trimEnd()}\n`
-}
-
-function splitFrontmatter(markdown: string): { meta: Record<string, string>; body: string } {
-  const text = markdown.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
-  const lines = text.split('\n')
-  if (lines[0]?.trim() !== '---') return { meta: {}, body: text }
-  let end = -1
-  for (let index = 1; index < lines.length; index += 1) {
-    if (lines[index].trim() === '---') {
-      end = index
-      break
-    }
-  }
-  if (end < 0) return { meta: {}, body: text }
-
-  const meta: Record<string, string> = {}
-  for (const line of lines.slice(1, end)) {
-    const match = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line)
-    if (!match) continue
-    meta[match[1]] = parseScalar(match[2])
-  }
-  return { meta, body: lines.slice(end + 1).join('\n') }
-}
-
-const FIELD_LINE = /^[-*]\s*(副标题|时间|备注|标签|subtitle|time|meta|tags)\s*[：:]\s*(.*)$/
-
-function applyField(entry: Entry, key: string, value: string): void {
-  const text = value.trim()
-  if (key === '副标题' || key === 'subtitle') entry.subtitle = text
-  else if (key === '备注' || key === 'meta') entry.meta = text
-  else if (key === '标签' || key === 'tags') entry.tags = text
-  else {
-    const match = /^(.*?)\s[-–—~]\s(.*)$/.exec(text)
-    if (match) {
-      entry.start = match[1].trim()
-      entry.end = match[2].trim()
-    } else {
-      entry.start = text
-    }
-  }
-}
-
-/** Markdown → 简历数据；读不懂的地方一律留空，不抛错。 */
-function fromMarkdown(markdown: string): ResumeData {
-  const { meta, body } = splitFrontmatter(markdown)
-  const basics: Basics = {
-    name: '',
-    gender: '',
-    age: '',
-    phone: '',
-    email: '',
-    education: '',
-    experience: '',
-    targetCity: '',
-    targetRole: '',
-    homepage: '',
-    github: '',
-    photo: '',
-    summary: '',
-  }
-  for (const key of META_KEYS) {
-    const value = (meta[key] ?? '').trim()
-    if (value) basics[key] = value
-  }
-
-  const sections: Section[] = []
-  let section: Section | null = null
-  let entry: Entry | null = null
-  let fieldsDone = false
-  let inFence = false
-
-  for (const rawLine of body.split('\n')) {
-    const trimmed = rawLine.trim()
-    if (/^```/.test(trimmed)) {
-      inFence = !inFence
-      continue
-    }
-    if (inFence || !trimmed) continue
-
-    const kindNote = /^<!--\s*kind\s*:\s*([a-z]+)\s*-->$/i.exec(trimmed)
-    if (kindNote) {
-      const kind = kindNote[1] as SectionKind
-      if (section && !section.entries.length && SECTION_KINDS.some((item) => item.value === kind)) section.kind = kind
-      continue
-    }
-    if (trimmed.startsWith('<!--') || trimmed.startsWith('>') || trimmed === '---') continue
-    if (/^#\s/.test(trimmed)) continue
-
-    const h4 = /^####\s+(.*)$/.exec(trimmed)
-    if (h4) {
-      const text = `## ${h4[1].trim()}`
-      if (entry) entry.bullets.push(text)
-      else if (section) section.lines.push(text)
-      continue
-    }
-
-    const h3 = /^###\s+(.*)$/.exec(trimmed)
-    if (h3) {
-      if (!section) continue
-      const title = h3[1].trim()
-      entry = { ...blankEntry(), title: title === UNTITLED ? '' : title, bullets: [] }
-      section.entries.push(entry)
-      fieldsDone = false
-      continue
-    }
-
-    const h2 = /^##\s+(.*)$/.exec(trimmed)
-    if (h2) {
-      const heading = h2[1].trim()
-      section = { id: uid(), kind: kindFromTitle(heading), title: heading, entries: [], lines: [] }
-      sections.push(section)
-      entry = null
-      fieldsDone = false
-      continue
-    }
-
-    if (!section) continue
-
-    if (entry && !fieldsDone) {
-      const field = FIELD_LINE.exec(trimmed)
-      if (field) {
-        applyField(entry, field[1], field[2])
-        continue
-      }
-      fieldsDone = true
-    }
-
-    if (entry) entry.bullets.push(trimmed)
-    else section.lines.push(trimmed.replace(/^[-*+]\s+/, ''))
-  }
-
-  return { version: 1, basics, sections }
-}
-
 /* ── 页面装配 ──────────────────────────────────────────────── */
 
 export function bootResume(): void {
@@ -821,19 +472,6 @@ export function bootResume(): void {
   paint()
   paintEditor()
   status.textContent = '修改只保存在本机浏览器'
-
-  /** 下载一份文本文件（导出的 md 落到浏览器的下载目录）。 */
-  function downloadText(fileName: string, text: string): void {
-    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = fileName
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
 
   function exportMarkdown(): void {
     downloadText(`${safeFileName(`${data.basics.name.trim() || '简历'}-简历`)}.md`, toMarkdown(data))
@@ -1018,7 +656,7 @@ export function bootResume(): void {
     }
   })
 
-  /* 导出 PDF：与 ip-studio 同一套（snapdom 截图 → 按内容边界切页 → jspdf） */
+  /* 导出 PDF：复用 shared/resume/browser.ts */
   async function exportPdf(): Promise<void> {
     if (exporting) return
     exporting = true
@@ -1027,90 +665,12 @@ export function bootResume(): void {
       exportButton.textContent = '正在导出…'
     }
     try {
-      try {
-        await document.fonts?.ready
-      } catch {}
-
       stage.innerHTML = `<article class="resume-sheet">${sheetHtml(data)}</article>`
       const target = stage.querySelector<HTMLElement>('.resume-sheet')
       if (!target) throw new Error('画布不可用')
 
-      const { snapdom } = await import('@zumer/snapdom')
-      const canvas = await snapdom.toCanvas(target, { scale: 3, backgroundColor: '#ffffff' })
-
-      const rect = target.getBoundingClientRect()
-      const widthPx = rect.width || 678
-      const heightPx = rect.height || canvas.height / 3
-      const scale = canvas.width / widthPx
-      const mmPerPx = CONTENT_W_MM / widthPx
-      const pagePx = CONTENT_H_MM / mmPerPx
-
-      // 在模块 / 条目边界处翻页，避免把一段话拦腰截断
-      const boundaries = new Set<number>([0, heightPx])
-      for (const el of target.querySelectorAll('.rs-section, .rs-entry, .rs-kicker, .rs-para, .rs-bullets li, .rs-ol > li, .rs-subs li')) {
-        const box = el.getBoundingClientRect()
-        const top = box.top - rect.top
-        if (top > 1 && top < heightPx - 1) boundaries.add(top)
-      }
-      const cuts = [...boundaries].sort((a, b) => a - b)
-
-      // 别让「项目成果」这类小标题孤零零挂在页底
-      const kickerTops: number[] = []
-      for (const el of target.querySelectorAll('.rs-kicker, .rs-section h3')) {
-        const top = el.getBoundingClientRect().top - rect.top
-        if (top > 60 && top < heightPx - 1) kickerTops.push(top)
-      }
-      const avoidOrphan = (end: number): number => {
-        const orphan = kickerTops.filter((top) => top < end && end - top < 42)
-        return orphan.length ? Math.min(...orphan) : end
-      }
-
-      const slices: { start: number; end: number }[] = []
-      let start = 0
-      while (start < heightPx - 1) {
-        const limit = start + pagePx
-        if (heightPx - start <= pagePx) {
-          slices.push({ start, end: heightPx })
-          break
-        }
-        const candidates = cuts.filter((value) => value > start + 60 && value <= limit + 0.5)
-        const chosen = candidates.length ? candidates[candidates.length - 1] : limit
-        const end = Math.max(start + 60, avoidOrphan(chosen))
-        slices.push({ start, end })
-        start = end
-      }
-
-      const { jsPDF } = await import('jspdf')
-      const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true })
-
-      slices.forEach((slice, index) => {
-        const sourceY = Math.max(0, Math.round(slice.start * scale))
-        const sourceH = Math.max(1, Math.min(canvas.height - sourceY, Math.round((slice.end - slice.start) * scale)))
-        const page = document.createElement('canvas')
-        page.width = canvas.width
-        page.height = sourceH
-        const ctx = page.getContext('2d')
-        if (!ctx) throw new Error('画布不可用')
-        ctx.fillStyle = '#ffffff'
-        ctx.fillRect(0, 0, page.width, page.height)
-        ctx.drawImage(canvas, 0, sourceY, canvas.width, sourceH, 0, 0, canvas.width, sourceH)
-
-        if (index) pdf.addPage()
-        const heightMm = (slice.end - slice.start) * mmPerPx
-        pdf.addImage(
-          page.toDataURL('image/jpeg', 0.92),
-          'JPEG',
-          PAGE_MARGIN_MM,
-          PAGE_MARGIN_MM,
-          CONTENT_W_MM,
-          heightMm,
-          undefined,
-          'FAST',
-        )
-      })
-
       const title = safeFileName(`${data.basics.name.trim() || '简历'}-简历`)
-      pdf.save(`${title}.pdf`)
+      await exportResumePdf(target, `${title}.pdf`)
       showToast('导出成功，如有用请点个 Star ~')
     } catch (error) {
       window.alert(`导出失败：${(error as Error).message || error}`)

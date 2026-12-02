@@ -4,6 +4,10 @@ import { createNoise3D } from 'simplex-noise'
  * 背景装饰层：动画点阵 + 树枝分叉
  * 参考 antfu.me 的 ArtDots / ArtPlum，改为 Canvas 2D + simplex-noise 实现。
  * 规范见 docs/design-system.md 第七节。
+ *
+ * 两种挂载方式：
+ * - 省略 target：整页固定背景（z-index:-1，挂 body），这是站点与 Studio 默认用法。
+ * - 传入 target：挂到指定容器内做作用域预览（absolute、跟随容器尺寸）。
  */
 
 type Step = () => void
@@ -13,14 +17,34 @@ interface Layer {
   destroy: () => void
 }
 
-const MAX_DPR = 2
+export interface MountOptions {
+  /** 挂载容器；省略时作为整页固定背景挂到 body。 */
+  target?: HTMLElement
+  /** 选择要挂载的层，默认两层都挂；用于分别预览点阵与树枝。 */
+  layers?: { dots?: boolean; plum?: boolean }
+  /**
+   * 忽略 `prefers-reduced-motion`。整页背景不能开（规范要求降级），
+   * 但用户主动点开的作用域预览应当照常绘制。
+   */
+  force?: boolean
+}
 
-function createLayer(mask?: string): HTMLCanvasElement {
+const MAX_DPR = 2
+/** 背景是装饰层：1.5 倍像素密度肉眼看不出差别，画布像素却少四成。 */
+const BACKGROUND_DPR = 1.5
+
+interface Geometry {
+  width: number
+  height: number
+}
+
+function createLayer(target: HTMLElement, fixed: boolean, mask?: string): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
+  canvas.className = 'bg-layer'
   Object.assign(canvas.style, {
-    position: 'fixed',
+    position: fixed ? 'fixed' : 'absolute',
     inset: '0',
-    zIndex: '-1',
+    zIndex: fixed ? '-1' : '0',
     pointerEvents: 'none',
     display: 'block',
     width: '100%',
@@ -30,10 +54,28 @@ function createLayer(mask?: string): HTMLCanvasElement {
     canvas.style.maskImage = mask
     canvas.style.setProperty('-webkit-mask-image', mask)
   }
-  // 挂到 <html> 而不是 <body>：ClientRouter 换页会整块替换 body，
-  // 挂在 body 里画布会被一起扔掉，每切一次页面树枝就重长一遍（看起来就是闪屏）。
-  document.documentElement.appendChild(canvas)
+  target.appendChild(canvas)
   return canvas
+}
+
+function measure(target: HTMLElement, fixed: boolean): Geometry {
+  if (fixed) return { width: window.innerWidth, height: window.innerHeight }
+  return { width: target.clientWidth || 1, height: target.clientHeight || 1 }
+}
+
+function setupCanvas(
+  canvas: HTMLCanvasElement,
+  geometry: Geometry,
+  maxDpr = MAX_DPR,
+): CanvasRenderingContext2D | null {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr)
+  canvas.width = Math.floor(geometry.width * dpr)
+  canvas.height = Math.floor(geometry.height * dpr)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  return ctx
 }
 
 function readToken(name: string, fallback: string): string {
@@ -46,23 +88,6 @@ function readRgb(name: string, fallback: string): [number, number, number] {
   const hex = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw
   const value = Number.parseInt(hex, 16)
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
-}
-
-function setupCanvas(canvas: HTMLCanvasElement): {
-  ctx: CanvasRenderingContext2D
-  width: number
-  height: number
-} | null {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR)
-  const width = window.innerWidth
-  const height = window.innerHeight
-  canvas.width = Math.floor(width * dpr)
-  canvas.height = Math.floor(height * dpr)
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  return { ctx, width, height }
 }
 
 /* ── 动画点阵 ─────────────────────────────────────────────────── */
@@ -78,13 +103,12 @@ const BUCKETS = 8
 interface DotsLayer extends Layer {
   refresh: () => void
   setEnabled: (enabled: boolean) => void
+  stop: () => void
+  start: () => void
 }
 
-function mountDots(): DotsLayer {
-  const canvas = createLayer()
-  // 文章页要能单独关掉点阵：用类名让 CSS 也能兜底，JS 里则连 rAF 一起停
-  canvas.classList.add('bg-dots')
-  let enabled = true
+function mountDots(target: HTMLElement, fixed: boolean): DotsLayer {
+  const canvas = createLayer(target, fixed)
   let ctx: CanvasRenderingContext2D | null = null
   let width = 0
   let height = 0
@@ -97,8 +121,8 @@ function mountDots(): DotsLayer {
   const SPACING = 15
   const SCALE = 200
   const LENGTH = 5
-  const FPS = 30
-  const MAX_POINTS = 6000
+  const FPS = 24
+  const MAX_POINTS = 4000
 
   function buildStyles() {
     const [r, g, b] = readRgb('--c-dot', '#d4d4d4')
@@ -109,11 +133,12 @@ function mountDots(): DotsLayer {
   }
 
   function resize() {
-    const ready = setupCanvas(canvas)
+    const geometry = measure(target, fixed)
+    const ready = setupCanvas(canvas, geometry, BACKGROUND_DPR)
     if (!ready) return
-    ctx = ready.ctx
-    width = ready.width
-    height = ready.height
+    ctx = ready
+    width = geometry.width
+    height = geometry.height
 
     let spacing = SPACING
     while (((width / spacing) + 2) * ((height / spacing) + 2) > MAX_POINTS) {
@@ -129,7 +154,6 @@ function mountDots(): DotsLayer {
   }
 
   function frame(now: number) {
-    if (!enabled) return
     raf = window.requestAnimationFrame(frame)
     if (!ctx || document.hidden) return
     if (now - last < 1000 / FPS) return
@@ -169,40 +193,66 @@ function mountDots(): DotsLayer {
     }
   }
 
-  function start() {
+  function refresh() {
     buildStyles()
     resize()
-    raf = window.requestAnimationFrame(frame)
   }
 
-  start()
+  buildStyles()
+  resize()
+  raf = window.requestAnimationFrame(frame)
 
   let resizeTimer = 0
   const onResize = () => {
     window.clearTimeout(resizeTimer)
     resizeTimer = window.setTimeout(resize, 200)
   }
-  window.addEventListener('resize', onResize)
+
+  let observer: ResizeObserver | null = null
+  if (fixed) {
+    window.addEventListener('resize', onResize)
+  } else {
+    observer = new ResizeObserver(onResize)
+    observer.observe(target)
+  }
+
+  let enabled = true
+  let paused = false
+
+  function startLoop() {
+    if (raf || !enabled || paused) return
+    last = 0
+    raf = window.requestAnimationFrame(frame)
+  }
+
+  function stopLoop() {
+    window.cancelAnimationFrame(raf)
+    raf = 0
+  }
 
   return {
     canvas,
-    refresh: buildStyles,
+    refresh,
     setEnabled(next: boolean) {
-      if (enabled === next) return
       enabled = next
       canvas.style.display = next ? 'block' : 'none'
-      if (!next) {
-        window.cancelAnimationFrame(raf)
-        ctx?.clearRect(0, 0, width, height)
-      } else {
-        last = 0
-        raf = window.requestAnimationFrame(frame)
-      }
+      if (next) startLoop()
+      else stopLoop()
+    },
+    stop() {
+      paused = true
+      stopLoop()
+    },
+    start() {
+      paused = false
+      startLoop()
     },
     destroy() {
       window.cancelAnimationFrame(raf)
       window.clearTimeout(resizeTimer)
       window.removeEventListener('resize', onResize)
+      observer?.disconnect()
+      canvas.remove()
     },
   }
 }
@@ -214,35 +264,15 @@ const R180 = Math.PI
 const R15 = Math.PI / 12
 const MIN_BRANCH = 30
 
-/**
- * 树枝的「棵树」与「长势」上限。
- *
- * 之前是固定 4 棵、分叉概率一直不降：枝条按指数繁殖，几分钟后整块画布
- * 覆盖到 30% 以上，看起来就是一团乱麻。现在：
- *  - 最多 4 棵、最少 3 棵（窄屏 3 棵）；
- *  - 画满 SEGMENT_BUDGET 段就收手，不会再无限生长；
- *  - 同时生长的枝条也有上限，避免某一瞬间爆开。
- */
-const MIN_TREES = 3
-const MAX_TREES = 4
-const SEGMENT_BUDGET = 12000
-const TIP_BUDGET = 700
-
 interface PlumLayer extends Layer {
   restart: () => void
+  stop: () => void
+  start: () => void
 }
 
-function mountPlum(): PlumLayer {
+function mountPlum(target: HTMLElement, fixed: boolean): PlumLayer {
   const mask = 'radial-gradient(circle, transparent, black)'
-  const canvas = createLayer(mask)
-
-  // 固定为初始视口的像素尺寸并锚定左上角（对齐 antfu.me）：
-  // 窗口拉大时右下露出空白，而不是拉伸画布导致树枝变形、位置偏移。
-  canvas.style.inset = 'auto'
-  canvas.style.top = '0'
-  canvas.style.left = '0'
-  canvas.style.width = `${window.innerWidth}px`
-  canvas.style.height = `${window.innerHeight}px`
+  const canvas = createLayer(target, fixed, mask)
 
   let ctx: CanvasRenderingContext2D | null = null
   let width = 0
@@ -251,10 +281,18 @@ function mountPlum(): PlumLayer {
   let raf = 0
   let last = 0
   let len = 6
-  /** 已经画过的枝条段数：到 SEGMENT_BUDGET 就不再生长 */
-  let segments = 0
 
-  const FPS = 40
+  const FPS = 28
+
+  if (fixed) {
+    // 固定为初始视口的像素尺寸并锚定左上角（对齐 antfu.me）：
+    // 窗口拉大时右下露出空白，而不是拉伸画布导致树枝变形、位置偏移。
+    canvas.style.inset = 'auto'
+    canvas.style.top = '0'
+    canvas.style.left = '0'
+    canvas.style.width = `${window.innerWidth}px`
+    canvas.style.height = `${window.innerHeight}px`
+  }
 
   function step(
     x: number,
@@ -263,9 +301,6 @@ function mountPlum(): PlumLayer {
     counter: { value: number },
   ): void {
     if (!ctx) return
-    // 整张画布的生长预算用完就停：树枝只长到「够看」为止
-    if (segments >= SEGMENT_BUDGET) return
-    segments += 1
 
     const length = Math.random() * len
     counter.value += 1
@@ -282,9 +317,6 @@ function mountPlum(): PlumLayer {
     const rad2 = rad - Math.random() * R15
 
     if (nx < -100 || nx > width + 100 || ny < -100 || ny > height + 100) return
-
-    // 同时生长的枝条别太多；长势保持原来的蓬松感，只靠总预算收口
-    if (steps.length >= TIP_BUDGET) return
 
     const rate = counter.value <= MIN_BRANCH ? 0.8 : 0.5
     if (Math.random() < rate) steps.push(() => step(nx, ny, rad1, counter))
@@ -315,24 +347,23 @@ function mountPlum(): PlumLayer {
     ctx.lineCap = 'round'
     ctx.strokeStyle = readToken('--c-plum', 'rgba(136,136,136,0.16)')
 
-    segments = 0
     const middle = () => Math.random() * 0.6 + 0.2
-    const trees = [
+
+    steps = [
       () => step(middle() * width, -5, R90, { value: 0 }),
-      () => step(width + 5, middle() * height, R180, { value: 0 }),
       () => step(middle() * width, height + 5, -R90, { value: 0 }),
       () => step(-5, middle() * height, 0, { value: 0 }),
+      () => step(width + 5, middle() * height, R180, { value: 0 }),
     ]
-    // 4 棵树已经够满；窄屏放 3 棵，别挤成一团
-    const count = width >= 720 ? MAX_TREES : MIN_TREES
-    steps = trees.slice(0, Math.max(MIN_TREES, Math.min(MAX_TREES, count)))
+    if (width < 500) steps = steps.slice(0, 2)
   }
 
-  const ready = setupCanvas(canvas)
+  const geometry = measure(target, fixed)
+  const ready = setupCanvas(canvas, geometry, BACKGROUND_DPR)
   if (ready) {
-    ctx = ready.ctx
-    width = ready.width
-    height = ready.height
+    ctx = ready
+    width = geometry.width
+    height = geometry.height
     len = width < 640 ? 4.5 : 6
     restart()
     raf = window.requestAnimationFrame(frame)
@@ -341,60 +372,126 @@ function mountPlum(): PlumLayer {
   return {
     canvas,
     restart,
+    stop() {
+      window.cancelAnimationFrame(raf)
+      raf = 0
+    },
+    start() {
+      if (raf) return
+      restart()
+      raf = window.requestAnimationFrame(frame)
+    },
     destroy() {
       window.cancelAnimationFrame(raf)
+      canvas.remove()
     },
   }
 }
 
 /* ── 挂载 ─────────────────────────────────────────────────────── */
 
-let dotsLayer: DotsLayer | null = null
+/** 当前挂着的整页背景（暂停 / 恢复 / 显隐点阵用） */
+let activeControl: { pause: () => void; resume: () => void } | null = null
+let activeDots: { setEnabled: (enabled: boolean) => void } | null = null
 
 /**
  * 按当前页面决定点阵要不要出现：
  * 文章页（`.post-page`）是阅读场景，背景只留树枝，点阵会让密集的正文更吵。
- * ClientRouter 换页后 body 会换掉，所以每次 astro:page-load 都要重新算一遍。
  */
 export function syncBackground(): void {
   if (typeof document === 'undefined') return
   const reading = Boolean(document.querySelector('.post-page'))
   document.documentElement.classList.toggle('bg-dots-off', reading)
-  dotsLayer?.setEnabled(!reading)
+  activeDots?.setEnabled(!reading)
 }
 
-export function mountBackground(): () => void {
+export function mountBackground(options: MountOptions = {}): () => void {
   if (typeof window === 'undefined') return () => {}
+  if (!options.force && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return () => {}
+  }
+  const target = options.target ?? document.body
+  const fixed = !options.target
 
-  const dots = mountDots()
-  const plum = mountPlum()
-  dotsLayer = dots
-  document.documentElement.classList.add('has-canvas-bg')
-  syncBackground()
+  const dots = (options.layers?.dots ?? true) ? mountDots(target, fixed) : null
+  const plum = (options.layers?.plum ?? true) ? mountPlum(target, fixed) : null
 
-  // 只对「明/暗主题」真正变化做出反应。
-  // 注意：<html> 的 class 可能被别的东西改动（浏览器暗色插件、扩展、工具条等），
-  // 如果无脑重画，会出现「刚长出来又重新长一遍」。
+  // 只有整页背景才需要隐藏静态 CSS 点阵；作用域预览不能动全局类
+  if (fixed) {
+    activeDots = dots
+    document.documentElement.classList.add('has-canvas-bg')
+    syncBackground()
+  }
+
+  // 只对「明/暗主题」真正变化做出反应，避免无关的 <html> class 改动触发树枝重画
   let wasDark = document.documentElement.classList.contains('dark')
   const observer = new MutationObserver(() => {
     const isDark = document.documentElement.classList.contains('dark')
     if (isDark === wasDark) return
     wasDark = isDark
-    dots.refresh()
-    plum.restart()
+    dots?.refresh()
+    plum?.restart()
   })
   observer.observe(document.documentElement, {
     attributes: true,
     attributeFilter: ['class'],
   })
 
-  return () => {
-    observer.disconnect()
-    dots.destroy()
-    plum.destroy()
-    dots.canvas.remove()
-    plum.canvas.remove()
-    dotsLayer = null
-    document.documentElement.classList.remove('has-canvas-bg')
+  let paused = false
+  const control = {
+    pause() {
+      paused = true
+      dots?.stop()
+      plum?.stop()
+      if (fixed) document.documentElement.classList.add('bg-off')
+    },
+    resume() {
+      paused = false
+      document.documentElement.classList.remove('bg-off')
+      dots?.start()
+      plum?.start()
+    },
   }
+  activeControl = control
+
+  // 切到别的标签页 / 最小化时彻底停掉 RAF：
+  // 以前只是「每帧里 return」，浏览器仍按节流后的频率反复唤醒回调；停掉才真的不耗电。
+  const onVisibility = () => {
+    if (paused) return
+    if (document.hidden) {
+      dots?.stop()
+      plum?.stop()
+    } else {
+      dots?.start()
+      plum?.start()
+    }
+  }
+  document.addEventListener('visibilitychange', onVisibility)
+
+  return () => {
+    document.removeEventListener('visibilitychange', onVisibility)
+    observer.disconnect()
+    dots?.destroy()
+    plum?.destroy()
+    document.documentElement.classList.remove('bg-off')
+    if (fixed) {
+      if (activeDots === dots) activeDots = null
+      document.documentElement.classList.remove('has-canvas-bg')
+    }
+    if (activeControl === control) activeControl = null
+  }
+}
+
+/* ── 暂停 / 恢复整页背景 ───────────────────────────────────────── */
+
+/**
+ * 播放页这类「别在背后一直画」的地方用：停掉 RAF 并把画布藏起来，
+ * 页面上连静态点阵也不显示，回来时再原样恢复。
+ */
+export function pauseBackground(): void {
+  activeControl?.pause()
+}
+
+export function resumeBackground(): void {
+  activeControl?.resume()
 }

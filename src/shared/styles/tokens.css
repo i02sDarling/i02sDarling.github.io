@@ -1,0 +1,50 @@
+/* ─────────────────────────────────────────────────────────────
+   妲零 · 跨仓共享设计 token（darling-blog 与 ip-studio 共用）
+   规范见 docs/design-system.md
+   ───────────────────────────────────────────────────────────── */
+
+:root {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  --font-mono: 'DM Mono', 'Input Mono', 'Fira Code', ui-monospace, 'Cascadia Mono',
+    Consolas, 'Liberation Mono', monospace;
+  --font-serif: 'Noto Serif SC', 'Songti SC', ui-serif, Georgia, 'Times New Roman', serif;
+
+  --c-bg: #fff;
+  --c-text: #000;
+  --c-scrollbar: #eee;
+  --c-scrollbar-hover: #bbb;
+  --c-dot: #d4d4d4;
+  --c-plum: rgba(136, 136, 136, 0.16);
+
+  --border-4: #8884;
+  --border-3: #8883;
+  --border-2: #8882;
+  --fill-1: #8881;
+
+  --fg-light: #888;
+  --fg: #555;
+  --fg-deep: #222;
+  --fg-deeper: #000;
+
+  --accent: #6d28d9;
+  --radius: 6px;
+
+  color-scheme: light;
+}
+
+html.dark {
+  --c-bg: #050505;
+  --c-text: #fff;
+  --c-scrollbar: #111;
+  --c-scrollbar-hover: #222;
+  --c-dot: #1e1e1e;
+  --c-plum: rgba(255, 255, 255, 0.1);
+
+  --fg-light: #888;
+  --fg: #bbb;
+  --fg-deep: #ddd;
+  --fg-deeper: #fff;
+
+  color-scheme: dark;
+}

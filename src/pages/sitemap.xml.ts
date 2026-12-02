@@ -5,8 +5,7 @@
  * 草稿不进去 —— 否则搜索引擎会拿到 404，还把你的草稿 URL 记一笔。
  */
 import type { APIRoute } from 'astro'
-import { getCollection } from 'astro:content'
-import { postSlug, resolvePostData } from '../lib/metadata.ts'
+import { escapeXml, getPublishedPosts } from '../lib/posts.ts'
 
 /** 站点里的固定页面（目录格式，统一带结尾斜杠） */
 const STATIC_PAGES: Array<{ path: string; priority: string }> = [
@@ -19,22 +18,10 @@ const STATIC_PAGES: Array<{ path: string; priority: string }> = [
   { path: '/skills/baihuafen/', priority: '0.5' },
 ]
 
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
-}
-
 export const GET: APIRoute = async ({ site }) => {
   const base = site ?? new URL('https://i02sdarling.github.io')
 
-  const posts = (await getCollection('posts'))
-    .map((post) => ({ meta: resolvePostData(post), slug: postSlug(post) }))
-    .filter((entry) => !entry.meta.deleted && entry.meta.public)
-    .sort((a, b) => String(b.meta.date).localeCompare(String(a.meta.date)))
+  const posts = await getPublishedPosts(false)
 
   const rows = [
     ...STATIC_PAGES.map((page) => ({

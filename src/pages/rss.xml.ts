@@ -5,17 +5,8 @@
  * 订阅器和搜索引擎都吃不消）。`site` 在 astro.config 里配了，所以链接都是绝对地址。
  */
 import type { APIRoute } from 'astro'
-import { getCollection } from 'astro:content'
-import { postSlug, resolvePostData, stripMetadataBlock } from '../lib/metadata.ts'
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
-}
+import { stripMetadataBlock } from '../lib/metadata.ts'
+import { escapeXml, getPublishedPosts } from '../lib/posts.ts'
 
 /** 没写 description 的文章，从正文里刮一段纯文字当摘要 */
 function excerptOf(body: string, limit = 160): string {
@@ -40,10 +31,7 @@ function rfc822(day: string): string {
 export const GET: APIRoute = async ({ site }) => {
   const base = site ?? new URL('https://i02sdarling.github.io')
 
-  const posts = (await getCollection('posts'))
-    .map((post) => ({ post, meta: resolvePostData(post), slug: postSlug(post) }))
-    .filter((entry) => !entry.meta.deleted && entry.meta.public)
-    .sort((a, b) => String(b.meta.date).localeCompare(String(a.meta.date)))
+  const posts = await getPublishedPosts(false)
 
   const feedUrl = new URL('/rss.xml', base).href
   const homeUrl = new URL('/posts/', base).href
