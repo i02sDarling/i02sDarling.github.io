@@ -20,6 +20,8 @@ const posts = defineCollection({
     // 软删除标记：ip-studio 删除文章时只写这个字段，站点据此把文章从列表和页面里过滤掉，
     // 不删文件——这样每次更新都是增量改写，恢复也只是把标记去掉。
     deleted: z.boolean().default(false),
+    // 长文自动分段分隔：开启后在连续纯正文之间插入极轻的呼吸分隔线，默认关闭
+    breaks: z.boolean().default(false),
     // 来源笔记名：ip-studio 用来识别「同一篇再次发布」，站点不用
     source: z.string().optional(),
   }),

@@ -3,14 +3,25 @@
 
 /* 站点专属扩展 token（基础 token 在 src/shared/styles/tokens.css） */
 :root {
+  /* 正文组合字栈：英文与数字走 Cascadia Mono（对齐简历），中文回退到宋体衬线栈 */
+  --font-body: 'Cascadia Mono', 'Noto Serif SC', 'Source Han Serif SC', 'STSong',
+    'Songti SC', 'SimSun', serif;
   /* 顶栏 / 粘性工具条的半透明底色：用固定 rgba，别用 color-mix */
   --c-bg-translucent: rgba(255, 255, 255, 0.88);
+  --c-header-bg: rgba(255, 255, 255, 0.72);
+  --c-header-border: rgba(136, 136, 136, 0.1);
+  --c-header-shadow: 0 4px 16px -8px rgba(0, 0, 0, 0.08);
+  --c-header-shadow-scrolled: 0 6px 22px -8px rgba(0, 0, 0, 0.14);
   --glow: rgba(85, 85, 85, 0.45);
   --content-width: 42rem;
 }
 
 html.dark {
   --c-bg-translucent: rgba(5, 5, 5, 0.88);
+  --c-header-bg: rgba(5, 5, 5, 0.72);
+  --c-header-border: rgba(255, 255, 255, 0.08);
+  --c-header-shadow: 0 4px 18px -6px rgba(0, 0, 0, 0.55);
+  --c-header-shadow-scrolled: 0 8px 24px -6px rgba(0, 0, 0, 0.72);
   --glow: rgba(187, 187, 187, 0.45);
 }
 
@@ -31,10 +42,10 @@ body {
   flex-direction: column;
   min-height: 100vh;
   margin: 0;
-  font-family: var(--font-sans);
+  font-family: var(--font-body);
   font-size: 16px;
-  line-height: 1.75;
-  letter-spacing: 0.01em;
+  line-height: 1.82;
+  letter-spacing: 0.015em;
   color: var(--fg);
   /* 背景色只放在 html 上：body 若有背景，会盖住 z-index:-1 的 canvas 动画层 */
   background: transparent;
@@ -196,6 +207,74 @@ pre code {
   padding: 0;
 }
 
+/* 代码块容器 + 右上角悬浮复制按钮 */
+.code-block {
+  position: relative;
+  margin: 1.4em 0;
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 16px 52px 16px 18px;
+}
+
+.code-copy {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(30, 30, 34, 0.72);
+  backdrop-filter: blur(6px);
+  color: rgba(255, 255, 255, 0.78);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.18s ease, background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.code-block:hover .code-copy,
+.code-block:focus-within .code-copy,
+.code-copy[data-copied='1'] {
+  opacity: 1;
+}
+
+.code-copy:hover {
+  background: rgba(44, 44, 52, 0.92);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+.code-copy[data-copied='1'] {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+
+.code-copy-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.code-copy svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (hover: none) {
+  .code-copy {
+    opacity: 0.72;
+  }
+}
+
 img {
   max-width: 100%;
   border-radius: 8px;
@@ -218,15 +297,17 @@ hr {
   position: sticky;
   top: 0;
   z-index: 10;
-  /* 顶部时完全透明，让点阵 / 树枝从最上方就能看见 */
-  background: transparent;
-  transition: background 0.25s ease, backdrop-filter 0.25s ease;
+  background: var(--c-header-bg);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--c-header-border);
+  box-shadow: var(--c-header-shadow);
+  transition: background 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
 }
 
-/* 滚动后才浮出模糊背景条，保证内容压过时仍可读 */
+/* 滚动后底色稍实、阴影轻加重，与正文拉开清晰层次 */
 .site-header.scrolled {
   background: var(--c-bg-translucent);
-  backdrop-filter: blur(8px);
+  box-shadow: var(--c-header-shadow-scrolled);
 }
 
 .header-inner {
@@ -789,129 +870,118 @@ html.dark .post-year {
   font-size: 1rem;
 }
 
-/* ── 文章封面：一张压在厚玻璃下的照片 ───────────────────────── */
-/*
- * 位置：正文末尾（列表页与 RSS 不读 cover）。
- * 做法：同一张封面图铺两遍——
- *   · 底层 `::before` 是同一张图按 cover 铺满 + 轻微放大与模糊（含 14px 内边距），
- *     只从围边那一圈露出来：这就是「隔着厚玻璃看照片边缘」的折射 / 树皮纹；
- *   · 上层 `img` 是清晰的原图，圆角一收，跟围边只差 1px 亮线。
- * 再补一层极淡的斜光与内高光当玻璃面；不倾斜、不翻动、不做立体卡片。
- * 图片地址从 `.post-cover` 上的 `--cover` 变量拿，两处共用一张图。
- */
-.article .post-cover {
-  position: relative;
-  margin: 2.6em 0 0;
-  padding: 14px;
-  border: 1px solid var(--border-4);
-  border-radius: 14px;
-  background: var(--fill-1);
-  overflow: hidden;
-  isolation: isolate;
-  box-shadow: 0 18px 34px -28px rgb(0 0 0 / 0.45);
+/* 长文自动分段分隔模式（metadata 开启 `breaks: true` 时启用） */
+.article[data-breaks='true'] > p {
+  margin-block: 1.38em;
 }
 
-/* 轻微立体：只抬 1px，不做倾斜和弹跳 */
+.article .para-break {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 1.75em auto;
+  width: min(220px, 52%);
+  pointer-events: none;
+  user-select: none;
+}
+
+.article .para-break::before,
+.article .para-break::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(125 125 125 / 0.22) 50%,
+    transparent 100%
+  );
+}
+
+.article .para-break span {
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: rgb(125 125 125 / 0.34);
+  flex: none;
+}
+
+html.dark .article .para-break::before,
+html.dark .article .para-break::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(220 220 220 / 0.2) 50%,
+    transparent 100%
+  );
+}
+
+html.dark .article .para-break span {
+  background: rgb(220 220 220 / 0.32);
+}
+
+/* ── 文章封面：极简无背板画廊风（紧贴原图比例，兼容 4:5 / 4:3 / 16:9） ── */
+/*
+ * 位置：文章标题/简介之后、正文之前（列表页与 RSS 不读 cover）。
+ * 做法：去掉外框与模糊背板，直接按原图自身比例居中展示，仅限制最大高度与宽度，
+ * 配细腻圆角、1px 轻描边与柔投影——16:9 自然铺展、4:3 端庄居中、4:5 竖图如展签不抢屏。
+ */
+.post-cover {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 38px;
+}
+
+.post-cover img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: clamp(280px, 50vh, 420px);
+  margin: 0;
+  border: 1px solid var(--border-3);
+  border-radius: 12px;
+  cursor: zoom-in;
+  box-shadow:
+    0 14px 32px -18px rgb(0 0 0 / 0.24),
+    0 2px 8px -4px rgb(0 0 0 / 0.08);
+  transition: transform 0.24s ease, box-shadow 0.24s ease;
+}
+
 @media (hover: hover) {
-  .article .post-cover:hover {
+  .post-cover img:hover {
     transform: translateY(-1px);
+    box-shadow:
+      0 20px 38px -18px rgb(0 0 0 / 0.3),
+      0 4px 12px -4px rgb(0 0 0 / 0.1);
   }
 }
 
-/* 折射层：同一张图按 cover 铺满整块（含内边距），几乎不缩放，
-   所以围边那圈就是照片自己往外延续的一段，只是被玻璃糊开 */
-.article .post-cover::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image: var(--cover);
-  background-repeat: no-repeat;
-  background-size: cover;
-  background-position: center 35%;
-  transform: scale(1.04) scaleY(1.03);
-  filter: blur(5px) saturate(1.24) contrast(1.06) brightness(1.01);
-}
-
-/* 玻璃面：一道很淡的斜光 + 围边内高光；鼠标点图片仍然能开大图 */
-.article .post-cover::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
-  pointer-events: none;
-  background:
-    linear-gradient(
-      116deg,
-      transparent 20%,
-      rgb(255 255 255 / 0.12) 27%,
-      rgb(255 255 255 / 0.03) 33%,
-      transparent 40%
-    ),
-    linear-gradient(180deg, rgb(255 255 255 / 0.1), transparent 12%);
+html.dark .post-cover img {
+  border-color: rgb(255 255 255 / 0.1);
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.3),
-    inset 0 -1px 12px rgb(0 0 0 / 0.1);
+    0 18px 36px -18px rgb(0 0 0 / 0.72),
+    0 2px 10px -4px rgb(0 0 0 / 0.45);
 }
 
-/* 16:9 的封面带：图片撑满整块，多出来的方向只裁不拉伸 */
-.article .post-cover img {
-  position: relative;
-  z-index: 1;
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 16 / 9;
-  max-width: 100%;
-  margin: 0;
-  border: none;
-  border-radius: 6px;
-  background: var(--fill-1);
-  object-fit: cover;
-  object-position: center 35%;
-  cursor: zoom-in;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.4);
-}
-
-html.dark .article .post-cover {
-  border-color: var(--border-4);
-  box-shadow: 0 20px 38px -28px rgb(0 0 0 / 0.85);
-}
-
-html.dark .article .post-cover::before {
-  filter: blur(5px) saturate(1.1) contrast(1.04) brightness(0.84);
-}
-
-html.dark .article .post-cover::after {
-  background:
-    linear-gradient(
-      116deg,
-      transparent 20%,
-      rgb(255 255 255 / 0.08) 27%,
-      rgb(255 255 255 / 0.02) 33%,
-      transparent 40%
-    ),
-    linear-gradient(180deg, rgb(255 255 255 / 0.06), transparent 12%);
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.14),
-    inset 0 -1px 14px rgb(0 0 0 / 0.35);
-}
-
-html.dark .article .post-cover img {
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+@media (hover: hover) {
+  html.dark .post-cover img:hover {
+    box-shadow:
+      0 24px 42px -18px rgb(0 0 0 / 0.85),
+      0 4px 14px -4px rgb(0 0 0 / 0.55);
+  }
 }
 
 @media (max-width: 640px) {
-  .article .post-cover {
-    margin-top: 2em;
-    padding: 9px;
-    border-radius: 11px;
+  .post-cover {
+    margin-bottom: 28px;
   }
 
-  .article .post-cover img {
-    border-radius: 4px;
+  .post-cover img {
+    max-height: clamp(220px, 42vh, 320px);
+    border-radius: 9px;
   }
 }
 
@@ -945,10 +1015,11 @@ html.dark .article .post-cover img {
   margin: 1.6em 0;
   padding: 0.25em 0 0.25em 1em;
   border-left: 3px solid var(--border-3);
-  /* 引用/金句用衬线体：和正文的 sans 拉开层次，一眼能看出「这是别人说的话」 */
+  /* 引用/金句用衬线斜体：在宋体正文下依然有清晰的层次感 */
   font-family: var(--font-serif);
-  font-size: 1.0625em;
-  color: var(--fg-deep);
+  font-style: italic;
+  font-size: 1.04em;
+  color: var(--fg);
 }
 
 .article blockquote > * {
@@ -1119,20 +1190,25 @@ html.dark .article th {
 }
 
 .post-edited {
-  font-size: 0.75rem;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
   color: var(--fg-light);
+  opacity: 0.72;
 }
 
-/* 文末终端式导航：程序员的浪漫，但只占两行、不喧哗 */
+/* 文末终端式导航：程序员的浪漫，柔和浅色 + 轻斜体不喧哗 */
 .post-terminal {
   margin-top: 28px;
-  padding: 14px 16px;
-  border: 1px solid var(--border-3);
+  padding: 13px 16px;
+  border: 1px solid var(--border-2);
   border-radius: var(--radius);
   background: var(--fill-1);
   font-family: var(--font-mono);
+  font-style: italic;
   font-size: 0.8125rem;
-  line-height: 1.9;
+  line-height: 1.95;
 }
 
 .post-terminal p {
@@ -1140,19 +1216,30 @@ html.dark .article th {
 }
 
 .term-prompt {
-  margin-right: 0.5em;
-  color: var(--accent);
+  margin-right: 0.55em;
+  color: var(--fg-light);
+  opacity: 0.65;
   user-select: none;
+  transition: color 0.18s ease, opacity 0.18s ease;
 }
 
 .post-terminal a {
+  display: inline-block;
   border-bottom: none;
-  color: var(--fg-deep);
-  transition: color 0.15s ease;
+  color: var(--fg-light);
+  opacity: 0.85;
+  transition: color 0.18s ease, opacity 0.18s ease, transform 0.18s ease;
+}
+
+.post-terminal p:hover .term-prompt {
+  color: var(--accent);
+  opacity: 0.9;
 }
 
 .post-terminal a:hover {
-  color: var(--accent);
+  color: var(--fg-deep);
+  opacity: 1;
+  transform: translateX(2px);
 }
 
 @media (max-width: 640px) {
@@ -1165,34 +1252,56 @@ html.dark .article th {
 .post-adjacent {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  margin-top: 32px;
+  gap: 24px;
+  margin-top: 28px;
 }
 
 .adjacent-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-3);
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-2);
   border-bottom: none;
   text-decoration: none;
+  transition: border-color 0.2s ease;
 }
 
 .adjacent-item:hover {
+  border-top-color: var(--border-4);
   border-bottom: none;
   color: inherit;
 }
 
 .adjacent-label {
+  font-style: italic;
   font-size: 0.75rem;
+  letter-spacing: 0.03em;
   color: var(--fg-light);
+  opacity: 0.68;
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
 .adjacent-title {
   font-size: 0.875rem;
-  color: var(--fg-deep);
-  line-height: 1.5;
+  color: var(--fg);
+  opacity: 0.82;
+  line-height: 1.55;
+  transition: color 0.2s ease, opacity 0.2s ease;
+}
+
+.adjacent-item:hover .adjacent-label {
+  opacity: 1;
+  transform: translateX(-2px);
+}
+
+.adjacent-item.adjacent-next:hover .adjacent-label {
+  transform: translateX(2px);
+}
+
+.adjacent-item:hover .adjacent-title {
+  color: var(--fg-deeper);
+  opacity: 1;
 }
 
 .adjacent-next {
@@ -1386,14 +1495,23 @@ html.dark .article th {
 /* ── 页脚 ───────────────────────────────────────────────────── */
 
 .site-footer {
-  padding: 0 0 28px;
-  font-size: 0.8125rem;
+  padding: 0 0 32px;
+  font-size: 0.8rem;
+  font-style: italic;
+  line-height: 1.9;
+  letter-spacing: 0.02em;
   color: var(--fg-light);
 }
 
 .site-footer .wrap {
   padding-top: 28px;
-  border-top: 1px solid var(--border-3);
+  border-top: 1px solid var(--border-2);
+  opacity: 0.72;
+  transition: opacity 0.25s ease;
+}
+
+.site-footer .wrap:hover {
+  opacity: 0.95;
 }
 
 .site-footer p {
@@ -1523,10 +1641,13 @@ html.dark .article th {
 
 .footer-link {
   color: var(--fg-light);
+  border-bottom-color: rgba(125, 125, 125, 0.2);
+  transition: color 0.2s ease, border-color 0.2s ease;
 }
 
 .footer-link:hover {
-  color: var(--accent);
+  color: var(--fg-deep);
+  border-bottom-color: var(--fg-light);
 }
 
 /* ── Scripts 页：油猴脚本列表 ───────────────────────────────── */

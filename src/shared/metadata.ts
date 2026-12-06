@@ -28,6 +28,8 @@ export interface PostMetadata {
   public?: boolean
   /** 软删除：ip-studio 删除文章时写 true，站点据此隐藏（文件还在，可恢复） */
   deleted?: boolean
+  /** 长文自动分段分隔：true = 连续纯正文每 2 段加一条轻分隔线，默认关闭 */
+  breaks?: boolean
 }
 
 const KEYS = new Set([
@@ -41,6 +43,7 @@ const KEYS = new Set([
   'cover',
   'public',
   'deleted',
+  'breaks',
 ])
 
 export const METADATA_HEADER_RE = /^\s*>\s*metadata\s*:?\s*$/i
@@ -164,6 +167,11 @@ export function parseMetadataBlock(source = ''): ParsedMetadataBlock {
       case 'deleted': {
         const value = toBoolean(raw)
         if (value !== null) metadata.deleted = value
+        break
+      }
+      case 'breaks': {
+        const value = toBoolean(raw)
+        if (value !== null) metadata.breaks = value
         break
       }
     }

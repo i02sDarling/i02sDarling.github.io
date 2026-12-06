@@ -108,15 +108,16 @@ const breadcrumbLd = {
       {meta.description ? <p class="muted">{meta.description}</p> : null}
     </header>
 
-    <div class="article">
+    {
+      meta.cover ? (
+        <figure class="post-cover">
+          <img src={meta.cover} alt={`${meta.title} 封面`} loading="eager" decoding="async" />
+        </figure>
+      ) : null
+    }
+
+    <div class="article" data-breaks={meta.breaks ? 'true' : undefined}>
       <Content />
-      {
-        meta.cover ? (
-          <figure class="post-cover" style={`--cover: url('${meta.cover}')`}>
-            <img src={meta.cover} alt={`${meta.title} 封面`} loading="lazy" decoding="async" />
-          </figure>
-        ) : null
-      }
     </div>
 
     <hr />

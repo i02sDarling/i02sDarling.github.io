@@ -109,6 +109,7 @@ interface DotsLayer extends Layer {
 
 function mountDots(target: HTMLElement, fixed: boolean): DotsLayer {
   const canvas = createLayer(target, fixed)
+  canvas.classList.add('bg-dots')
   let ctx: CanvasRenderingContext2D | null = null
   let width = 0
   let height = 0
@@ -410,7 +411,9 @@ export function mountBackground(options: MountOptions = {}): () => void {
   if (!options.force && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     return () => {}
   }
-  const target = options.target ?? document.body
+  // 整页固定背景挂在 <html> 而不是 <body>：
+  // Astro ClientRouter 换页会整块替换 <body>，挂在 body 里会导致点阵与树枝被销毁且不再重挂。
+  const target = options.target ?? document.documentElement
   const fixed = !options.target
 
   const dots = (options.layers?.dots ?? true) ? mountDots(target, fixed) : null

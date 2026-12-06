@@ -6,9 +6,10 @@
 :root {
   --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
     'Microsoft YaHei', sans-serif;
-  --font-mono: 'DM Mono', 'Input Mono', 'Fira Code', ui-monospace, 'Cascadia Mono',
+  --font-mono: 'Cascadia Mono', 'DM Mono', 'Input Mono', 'Fira Code', ui-monospace,
     Consolas, 'Liberation Mono', monospace;
-  --font-serif: 'Noto Serif SC', 'Songti SC', ui-serif, Georgia, 'Times New Roman', serif;
+  --font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'STSong', 'Songti SC', 'SimSun',
+    ui-serif, Georgia, 'Times New Roman', serif;
 
   --c-bg: #fff;
   --c-text: #000;

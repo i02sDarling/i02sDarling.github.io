@@ -422,6 +422,111 @@ const siteTitle = title === '妲零' ? '妲零' : `${title} · 妲零`
         }
       }
 
+      /* ── 代码块右上角复制按钮 ───────────────────────────────── */
+      const COPY_ICON =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>'
+      const CHECK_ICON =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>'
+
+      async function writeClipboard(text: string): Promise<boolean> {
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text)
+            return true
+          }
+        } catch {}
+        try {
+          const area = document.createElement('textarea')
+          area.value = text
+          area.setAttribute('readonly', '')
+          area.style.position = 'fixed'
+          area.style.opacity = '0'
+          document.body.appendChild(area)
+          area.select()
+          const ok = document.execCommand('copy')
+          area.remove()
+          return ok
+        } catch {
+          return false
+        }
+      }
+
+      function setupCodeCopy() {
+        for (const pre of document.querySelectorAll<HTMLPreElement>('.article pre')) {
+          if (pre.parentElement?.classList.contains('code-block')) continue
+          const wrap = document.createElement('div')
+          wrap.className = 'code-block'
+          pre.parentNode?.insertBefore(wrap, pre)
+          wrap.appendChild(pre)
+
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'code-copy'
+          btn.setAttribute('aria-label', '复制代码')
+          btn.title = '复制代码'
+          btn.innerHTML = `<span class="code-copy-icon">${COPY_ICON}</span><span class="code-copy-label">复制</span>`
+          wrap.appendChild(btn)
+        }
+      }
+
+      /**
+       * 长文自动分段分隔（仅在 metadata 开启 `breaks: true` 时生效）：
+       * 仅对成片的连续纯正文 `<p>` 生效（总字数 ≥ 520 才划分），
+       * 按累计字数（每满 ~360 字且后续仍剩 ≥ 160 字）插入一条轻分隔线，
+       * 避免短段落被切得太碎；遇到标题、引用、代码块、图片、列表等自动重置。
+       */
+      function setupParagraphBreaks() {
+        const article = document.querySelector<HTMLElement>('.article[data-breaks="true"]')
+        if (!article || article.dataset.breaksApplied === '1') return
+        article.dataset.breaksApplied = '1'
+
+        const MIN_RUN_WORDS = 520
+        const CHUNK_WORDS = 360
+        const MIN_TAIL_WORDS = 160
+
+        const countWords = (text: string): number => {
+          const cjk = text.match(/[\u4e00-\u9fff\u3040-\u30ff]/g)?.length ?? 0
+          const latin =
+            text.replace(/[\u4e00-\u9fff\u3040-\u30ff]/g, ' ').match(/[A-Za-z0-9_.-]+/g)?.length ?? 0
+          return cjk + latin
+        }
+
+        const isPlainParagraph = (el: Element): boolean =>
+          el.tagName === 'P' && !el.querySelector('img, picture, video, svg') && Boolean(el.textContent?.trim())
+
+        const children = Array.from(article.children)
+        let run: { el: Element; words: number }[] = []
+        const flush = () => {
+          const totalWords = run.reduce((sum, item) => sum + item.words, 0)
+          if (run.length >= 2 && totalWords >= MIN_RUN_WORDS) {
+            let acc = 0
+            let remaining = totalWords
+            for (let i = 0; i < run.length - 1; i += 1) {
+              acc += run[i].words
+              remaining -= run[i].words
+              if (acc >= CHUNK_WORDS && remaining >= MIN_TAIL_WORDS) {
+                const divider = document.createElement('div')
+                divider.className = 'para-break'
+                divider.setAttribute('aria-hidden', 'true')
+                divider.innerHTML = '<span></span>'
+                run[i].el.insertAdjacentElement('afterend', divider)
+                acc = 0
+              }
+            }
+          }
+          run = []
+        }
+
+        for (const el of children) {
+          if (isPlainParagraph(el)) {
+            run.push({ el, words: countWords(el.textContent ?? '') })
+          } else {
+            flush()
+          }
+        }
+        flush()
+      }
+
       function setupPage() {
         // <html> 的 class 在换页时会被新文档覆盖掉（dark / has-canvas-bg），补回来
         applyTheme()
@@ -439,6 +544,8 @@ const siteTitle = title === '妲零' ? '妲零' : `${title} · 妲零`
         if (!main || main.dataset.ready === '1') return
         main.dataset.ready = '1'
 
+        setupCodeCopy()
+        setupParagraphBreaks()
         setupToc()
         syncChrome()
       }
@@ -490,7 +597,27 @@ const siteTitle = title === '妲零' ? '妲零' : `${title} · 妲零`
           return
         }
 
-        const image = target.closest<HTMLImageElement>('.article img, .script-preview img')
+        const copyBtn = target.closest<HTMLButtonElement>('.code-copy')
+        if (copyBtn) {
+          const pre = copyBtn.closest('.code-block')?.querySelector('pre')
+          const raw = pre?.querySelector('code')?.textContent ?? pre?.textContent ?? ''
+          if (!raw) return
+          writeClipboard(raw).then((ok) => {
+            if (!ok) return
+            const prevTimer = Number(copyBtn.dataset.timer || 0)
+            if (prevTimer) window.clearTimeout(prevTimer)
+            copyBtn.dataset.copied = '1'
+            copyBtn.innerHTML = `<span class="code-copy-icon">${CHECK_ICON}</span><span class="code-copy-label">已复制</span>`
+            const timer = window.setTimeout(() => {
+              delete copyBtn.dataset.copied
+              copyBtn.innerHTML = `<span class="code-copy-icon">${COPY_ICON}</span><span class="code-copy-label">复制</span>`
+            }, 1800)
+            copyBtn.dataset.timer = String(timer)
+          })
+          return
+        }
+
+        const image = target.closest<HTMLImageElement>('.article img, .post-cover img, .script-preview img')
         if (image) {
           // 脚本页的效果图外面包着 <a>，这里拦下跳转，改成站内放大
           event.preventDefault()

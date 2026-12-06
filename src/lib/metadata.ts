@@ -30,6 +30,8 @@ export interface PostDataView {
   public: boolean
   /** 软删除：true = 不进列表、不生成页面 */
   deleted: boolean
+  /** 长文自动分段分隔：true = 连续纯正文每 2 段插一条轻分隔线 */
+  breaks: boolean
 }
 
 /**
@@ -52,6 +54,7 @@ export function resolvePostData(post: PostLike): PostDataView {
     cover: 'cover' in block ? (block.cover ?? '') : (data.cover ?? ''),
     public: 'public' in block ? Boolean(block.public) : Boolean(data.public),
     deleted: 'deleted' in block ? Boolean(block.deleted) : Boolean(data.deleted),
+    breaks: 'breaks' in block ? Boolean(block.breaks) : Boolean(data.breaks),
   }
 }
 
