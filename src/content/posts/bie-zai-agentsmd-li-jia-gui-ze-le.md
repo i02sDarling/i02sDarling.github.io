@@ -5,7 +5,7 @@ updated: "2026-11-22"
 slug: "bie-zai-agentsmd-li-jia-gui-ze-le"
 description: "让 agent 少犯错的杠杆不在提示词里——把纠正变成检查、把选择从 API 里删掉，规则层永远是最后那一点。"
 tags: ["AI 编程", "AGENTS.md", "代码质量"]
-cover: "/images/bie-zai-agentsmd-li-jia-gui-ze-le/62bc157e6f.webp"
+cover: "/images/bie-zai-agentsmd-li-jia-gui-ze-le/99d82cb566.webp"
 public: true
 source: "未命名-20261123-130512-397"
 ---
@@ -17,7 +17,7 @@ source: "未命名-20261123-130512-397"
 > updated: 2026-11-22
 > tags: AI 编程, AGENTS.md, 代码质量
 > description: 让 agent 少犯错的杠杆不在提示词里——把纠正变成检查、把选择从 API 里删掉，规则层永远是最后那一点。
-> cover: /images/bie-zai-agentsmd-li-jia-gui-ze-le/62bc157e6f.webp
+> cover: /images/bie-zai-agentsmd-li-jia-gui-ze-le/99d82cb566.webp
 > public: true
 
 我的 `AGENTS.md` 很久没人管。每次 agent 犯错，我说「下次别这样」，它自己就往文件末尾补一条。
