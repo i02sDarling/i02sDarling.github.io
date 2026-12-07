@@ -413,7 +413,7 @@ hr {
   }
 }
 
-/* 换页进度条：ClientRouter 导航时在顶部走一条 2px 细线 */
+/* 换页进度条：ClientRouter 导航时在顶部走一条 2px 细线（挂在 <html> 下，避免 swap 搬移打断过渡） */
 .route-progress {
   position: fixed;
   top: 0;
@@ -423,23 +423,30 @@ hr {
   height: 2px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.1s linear;
+  transition: opacity 0.18s ease;
   /*
-   * 关键：给进度条一个独立的 view-transition-name。
-   *
-   * 换页时 View Transition 会把整页拍成快照、盖在最上层交叉淡入淡出。
-   * 没有独立 name 的元素会被 root 快照一起拍进去 —— 也就是说进度条在这
-   * 0.28s 里画的是「换页那一帧的静止图像」，之后再接手时它基本已经跑完了，
-   * 所以肉眼上等于从来没出现过。
-   *
-   * 有了 name，它会被从 root 快照里摘出来，单独提到过渡层最上面，
-   * 整段换页过程都能看见（和 antfu.me 的 nprogress 一样一直在最上层）。
+   * 给进度条独立的 view-transition-name，并关掉它的旧快照与默认淡入淡出：
+   * 这样换页过渡期间浏览器会直接实时渲染它本身，0% → 60% 的推进不会被快照盖住或冻结。
    */
   view-transition-name: route-progress;
 }
 
 .route-progress.is-loading {
   opacity: 0.9;
+  transition: none;
+}
+
+::view-transition-group(route-progress) {
+  animation: none;
+  z-index: 9999;
+}
+
+::view-transition-old(route-progress) {
+  display: none;
+}
+
+::view-transition-new(route-progress) {
+  animation: none;
 }
 
 .route-progress span {
@@ -671,6 +678,9 @@ main {
   top: -2rem;
   left: -3rem;
   z-index: 0;
+  /* 正文首推 Cascadia Mono 是可变字体，空心描边会露出字形内部重叠的矢量方块；
+     年份大字单独切回无重叠轮廓的无衬线字体 */
+  font-family: var(--font-sans);
   font-size: 8rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;

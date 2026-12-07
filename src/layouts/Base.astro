@@ -135,12 +135,6 @@ const siteTitle = title === '妲零' ? '妲零' : `${title} · 妲零`
     </script>
   </head>
   <body>
-    <!--
-      进度条必须 transition:persist：ClientRouter 换页会整块替换 <body>，
-      不持久化的话这条线刚爬到一半就被新页面那份覆写回 0，等于从来没出现过。
-    -->
-    <div class="route-progress" data-progress transition:persist aria-hidden="true"><span></span></div>
-
     <header class="site-header">
       <div class="wrap header-inner">
         <a class="logo" href="/home" aria-label="妲零 Darling">
@@ -265,62 +259,100 @@ const siteTitle = title === '妲零' ? '妲零' : `${title} · 妲零`
       }
 
       let hideTimer = 0
-      let growTimer = 0
+      let creepTimer = 0
       let watchdogTimer = 0
+      let startRaf = 0
+      let progressActive = false
+      let progressDonePending = false
+
+      function ensureProgressBar() {
+        let bar = document.documentElement.querySelector<HTMLElement>(':scope > [data-progress]')
+        if (!bar) {
+          bar = document.createElement('div')
+          bar.className = 'route-progress'
+          bar.dataset.progress = ''
+          bar.setAttribute('aria-hidden', 'true')
+          bar.appendChild(document.createElement('span'))
+          // 挂在 <html> 下，和背景画布一样不随 <body> swap 搬移，CSS 过渡不会被中途打断
+          document.documentElement.appendChild(bar)
+        }
+        return { bar, fill: bar.firstElementChild as HTMLElement | null }
+      }
 
       function resetBar() {
-        const { bar, fill } = fillOf()
-        if (!bar || !fill) return
+        const { bar, fill } = ensureProgressBar()
+        if (!fill) return
+        window.cancelAnimationFrame(startRaf)
         bar.classList.remove('is-loading')
         fill.style.transition = 'none'
-        fill.style.width = '0'
+        fill.style.width = '0%'
         state.__dsProgressAt = 0
-      }
-      const fillOf = () => {
-        const bar = document.querySelector<HTMLElement>('[data-progress]')
-        return { bar, fill: bar?.firstElementChild as HTMLElement | null }
+        progressActive = false
+        progressDonePending = false
       }
 
-      /* 换页进度条：开始加载立刻露头，快速爬到 78%，换页完成后补满再淡出 */
-      function startProgress() {
-        const { bar, fill } = fillOf()
-        if (!bar || !fill) return
-        window.clearTimeout(hideTimer)
-        window.clearTimeout(growTimer)
+      function finishAfterInitialBurst() {
+        const { bar, fill } = ensureProgressBar()
+        if (!fill) return
+        window.clearTimeout(creepTimer)
         window.clearTimeout(watchdogTimer)
-        state.__dsProgressAt = performance.now()
+        const elapsed = state.__dsProgressAt ? performance.now() - state.__dsProgressAt : 0
+        // 至少让 0% → 60% 这 0.3s 完整演完，再顺滑补满到 100%
+        const wait = Math.max(0, 300 - elapsed)
+        hideTimer = window.setTimeout(() => {
+          fill.style.transition = 'width 0.18s ease-out'
+          fill.style.width = '100%'
+          hideTimer = window.setTimeout(() => {
+            bar.classList.remove('is-loading')
+            hideTimer = window.setTimeout(resetBar, 200)
+          }, 180)
+        }, wait)
+      }
+
+      /* 换页进度条：等首帧可绘制后在 0.3s 内从 0% 快速滑到 60%，未完成则慢爬，完成后补满再淡出 */
+      function startProgress() {
+        const { bar, fill } = ensureProgressBar()
+        if (!fill) return
+        window.clearTimeout(hideTimer)
+        window.clearTimeout(creepTimer)
+        window.clearTimeout(watchdogTimer)
+        window.cancelAnimationFrame(startRaf)
+        progressActive = true
+        progressDonePending = false
+        state.__dsProgressAt = 0
         bar.classList.add('is-loading')
         fill.style.transition = 'none'
-        fill.style.width = '10%'
-        // 读一次布局，保证 10% → 78% 的宽度过渡真的会跑
+        fill.style.width = '0%'
         void fill.offsetWidth
-        growTimer = window.setTimeout(() => {
-          // 本地换页只要 ~100ms，爬升也得快：0.45s 内到 78%，换页那一刻已经有明显一截
-          fill.style.transition = 'width 0.45s cubic-bezier(0.2, 0.8, 0.3, 1)'
-          fill.style.width = '78%'
-        }, 30)
-        // 导航被中断 / 浏览器挂起时兜底，别让这条线永远卡在 78%
+        // 双 rAF 等浏览器走完导航准备/快照帧，避免 0% → 60% 被吞在第一帧之前
+        startRaf = window.requestAnimationFrame(() => {
+          startRaf = window.requestAnimationFrame(() => {
+            if (!progressActive) return
+            state.__dsProgressAt = performance.now()
+            fill.style.transition = 'width 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94)'
+            fill.style.width = '60%'
+            if (progressDonePending) {
+              finishAfterInitialBurst()
+            } else {
+              // 如果页面加载超过 0.3s，继续缓慢推进到 88%
+              creepTimer = window.setTimeout(() => {
+                fill.style.transition = 'width 4s cubic-bezier(0.1, 0.5, 0.2, 1)'
+                fill.style.width = '88%'
+              }, 300)
+            }
+          })
+        })
+        // 导航被中断 / 浏览器挂起时兜底
         watchdogTimer = window.setTimeout(resetBar, 6000)
       }
 
       function doneProgress() {
-        const startedAt = state.__dsProgressAt
-        if (!startedAt) return
-        const { bar, fill } = fillOf()
-        if (!bar || !fill) return
-        window.clearTimeout(growTimer)
-        window.clearTimeout(watchdogTimer)
-        /*
-         * 本地换页经常 30ms 就完了，太快会看不见。
-         * 换页过渡本身要跑 0.28s（进度条在过渡层最上面，一直可见），
-         * 所以至少撑到 520ms，让它在过渡结束后再走完最后一段。
-         */
-        const wait = Math.max(0, 520 - (performance.now() - startedAt))
-        hideTimer = window.setTimeout(() => {
-          fill.style.transition = 'width 0.16s ease-out'
-          fill.style.width = '100%'
-          hideTimer = window.setTimeout(resetBar, 160)
-        }, wait)
+        if (!progressActive) return
+        if (!state.__dsProgressAt) {
+          progressDonePending = true
+          return
+        }
+        finishAfterInitialBurst()
       }
 
       function syncChrome() {
