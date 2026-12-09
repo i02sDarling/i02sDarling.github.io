@@ -66,24 +66,45 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-/** 「项目背景：」这类短标签自动加粗，正文保持常规字重；也支持 `**加粗**`。 */
-function inlineHtml(text: string): string {
-  if (!text.includes('**')) {
-    const colon = text.indexOf('：')
-    if (colon > 0 && colon <= 24) {
-      return `<strong>${esc(text.slice(0, colon + 1))}</strong>${esc(text.slice(colon + 1))}`
-    }
-    return esc(text)
-  }
+function inlineCodeHtml(text: string): string {
+  if (!text.includes('`')) return esc(text)
+  return text
+    .split(/(`[^`]+`)/g)
+    .filter(Boolean)
+    .map((part) =>
+      part.startsWith('`') && part.endsWith('`') && part.length >= 2
+        ? `<code class="rs-inline-code">${esc(part.slice(1, -1))}</code>`
+        : esc(part),
+    )
+    .join('')
+}
+
+function boldAndCodeHtml(text: string): string {
   return text
     .split(/(\*\*[^*]+\*\*)/g)
     .filter(Boolean)
     .map((part) =>
       part.startsWith('**') && part.endsWith('**')
-        ? `<strong>${esc(part.slice(2, -2))}</strong>`
-        : esc(part),
+        ? `<strong>${inlineCodeHtml(part.slice(2, -2))}</strong>`
+        : inlineCodeHtml(part),
     )
     .join('')
+}
+
+/** 「项目背景：」这类短标签自动加粗，正文保持常规字重；也支持 `**加粗**` 与 `` `行内代码` ``。 */
+function inlineHtml(text: string): string {
+  const colon = text.indexOf('：')
+  if (!text.includes('**')) {
+    if (colon > 0 && colon <= 24) {
+      return `<strong>${inlineCodeHtml(text.slice(0, colon + 1))}</strong>${inlineCodeHtml(text.slice(colon + 1))}`
+    }
+    return inlineCodeHtml(text)
+  }
+  const firstBold = text.indexOf('**')
+  if (firstBold > 0 && colon > 0 && colon <= 24 && colon < firstBold) {
+    return `<strong>${inlineCodeHtml(text.slice(0, colon + 1))}</strong>${boldAndCodeHtml(text.slice(colon + 1))}`
+  }
+  return boldAndCodeHtml(text)
 }
 
 /* ── 图标（feather 风格，跟着文字颜色走） ───────────────────── */

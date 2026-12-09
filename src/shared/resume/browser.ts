@@ -61,23 +61,25 @@ export async function exportResumePdf(sheet: HTMLElement, fileName: string): Pro
   const mmPerPx = CONTENT_W_MM / widthPx
   const pagePx = CONTENT_H_MM / mmPerPx
 
-  // 在模块 / 条目边界处翻页，避免把一段话拦腰截断
+  // 在模块 / 条目边界处翻页，避免把一段话或技术栈拦腰截断
   const boundaries = new Set<number>([0, heightPx])
-  for (const el of sheet.querySelectorAll('.rs-section, .rs-entry, .rs-kicker, .rs-para, .rs-bullets li, .rs-ol > li, .rs-subs li')) {
+  for (const el of sheet.querySelectorAll('.rs-section, .rs-entry, .rs-kicker, .rs-para, .rs-tags, .rs-bullets li, .rs-ol > li, .rs-subs li')) {
     const box = el.getBoundingClientRect()
     const top = box.top - rect.top
     if (top > 1 && top < heightPx - 1) boundaries.add(top)
   }
   const cuts = [...boundaries].sort((a, b) => a - b)
 
-  // 别让「项目成果」这类小标题孤零零挂在页底：切点前 42px 内有小标题就退到标题之前
-  const kickerTops: number[] = []
-  for (const el of sheet.querySelectorAll('.rs-kicker, .rs-section h3')) {
+  // 别让小标题或项目标题孤零零挂在页底：切点前安全窗口内有标题就退到标题之前
+  const orphanGuards: { top: number; windowPx: number }[] = []
+  for (const el of sheet.querySelectorAll('.rs-kicker, .rs-section h3, .rs-entry-head')) {
     const top = el.getBoundingClientRect().top - rect.top
-    if (top > 60 && top < heightPx - 1) kickerTops.push(top)
+    if (top > 60 && top < heightPx - 1) {
+      orphanGuards.push({ top, windowPx: el.classList.contains('rs-entry-head') ? 56 : 42 })
+    }
   }
   const avoidOrphan = (end: number): number => {
-    const orphan = kickerTops.filter((top) => top < end && end - top < 42)
+    const orphan = orphanGuards.filter(({ top, windowPx }) => top < end && end - top < windowPx).map(({ top }) => top)
     return orphan.length ? Math.min(...orphan) : end
   }
 
