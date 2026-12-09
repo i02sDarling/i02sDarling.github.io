@@ -678,9 +678,9 @@ main {
   top: -2rem;
   left: -3rem;
   z-index: 0;
-  /* 正文首推 Cascadia Mono 是可变字体，空心描边会露出字形内部重叠的矢量方块；
-     年份大字单独切回无重叠轮廓的无衬线字体 */
-  font-family: var(--font-sans);
+  /* 年份空心描边禁用可变字体与 Windows system-ui（中文系统会落到带重叠轮廓的字体），
+     显式走静态无重叠轮廓的无衬线字体，避免 Home → Blog 换页或描边时在 2 / 6 内部露出交叉线 */
+  font-family: 'Segoe UI', 'Arial', 'Helvetica Neue', 'PingFang SC', sans-serif;
   font-size: 8rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
